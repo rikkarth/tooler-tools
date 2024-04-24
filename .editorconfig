@@ -19,7 +19,3 @@ max_line_length = 120
 # Ignore some files and directories
 [**.md]
 max_line_length = 120
-
-[*.xml]
-indent_style = tab
-tab_width = 4

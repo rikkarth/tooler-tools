@@ -1,19 +1,26 @@
 package pt.codeforge.toolertools.zip;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class BaseZipBuilderTest {
 
@@ -154,5 +161,50 @@ class BaseZipBuilderTest {
             "should throw NullPointerException when null");
         assertThrows(NullPointerException.class, () -> zipBuilder.addToZip((File) null),
             "should throw IllegalArgumentException when empty");
+    }
+
+    @Test
+    void givenNestedDirectory_testCreateZip_shouldPreservePathsAndContents(@TempDir Path temp) throws IOException {
+        Path root = Files.createDirectory(temp.resolve("reports"));
+        Path nested = Files.createDirectory(root.resolve("archive"));
+        Files.createDirectory(root.resolve("empty"));
+        Files.write(root.resolve("data.bin"), new byte[]{1});
+        Files.write(nested.resolve("data.bin"), new byte[]{2});
+
+        Path target = temp.resolve("reports.zip");
+        BaseZipBuilder builder = new BaseZipBuilder(target);
+        builder.addToZip(root.toFile());
+        builder.createZip();
+
+        try (ZipFile zip = new ZipFile(target.toFile())) {
+            assertEquals(5, zip.size());
+            assertTrue(zip.getEntry("reports/").isDirectory());
+            assertTrue(zip.getEntry("reports/archive/").isDirectory());
+            assertTrue(zip.getEntry("reports/empty/").isDirectory());
+            assertSingleByteEntry(zip, "reports/data.bin", 1);
+            assertSingleByteEntry(zip, "reports/archive/data.bin", 2);
+        }
+    }
+
+    private static void assertSingleByteEntry(ZipFile zip, String name, int expected) throws IOException {
+        ZipEntry entry = zip.getEntry(name);
+        assertNotNull(entry, name);
+        try (InputStream input = zip.getInputStream(entry)) {
+            assertEquals(expected, input.read(), name);
+            assertEquals(-1, input.read(), name);
+        }
+    }
+
+    @Test
+    void givenMissingInput_testCreateZip_shouldPreserveExistingArchive(@TempDir Path temp) throws IOException {
+        Path target = temp.resolve("backup.zip");
+        BaseZipBuilder builder = new BaseZipBuilder(target);
+        builder.addToZip(Files.createFile(temp.resolve("first.txt")).toFile());
+        builder.createZip();
+        byte[] original = Files.readAllBytes(target);
+
+        builder.addToZip(temp.resolve("missing.txt").toString());
+        assertThrows(ZipBuilderException.class, builder::createZip);
+        assertArrayEquals(original, Files.readAllBytes(target));
     }
 }
